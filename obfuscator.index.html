@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unknown Obfuscator v2 — String Encrypt + GameId Bind</title>
+<style>
+:root{--bg:#0b0d12;--card:#141821;--line:#232a36;--acc:#8c5cff;--txt:#e6e8ee;--dim:#8f98a8;--ok:#2dd47a}
+*{box-sizing:border-box}
+body{margin:0;font-family:ui-monospace,Menlo,monospace;background:radial-gradient(900px 500px at 20% -10%,#1b2233,transparent 60%),var(--bg);color:var(--txt);padding:14px}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+h1{font-size:16px;margin:0}h1 span{color:var(--acc)}h1 small{color:var(--dim);font-size:11px;font-weight:400}
+.pill{font-size:11px;color:var(--dim);border:1px solid var(--line);padding:4px 9px;border-radius:999px;background:#0e1219}
+main{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column}
+.panel h2{font-size:11px;color:var(--dim);margin:0 0 8px;text-transform:uppercase;letter-spacing:.8px;font-weight:600}
+textarea{width:100%;min-height:300px;background:#0b0e14;color:#d7e3ff;border:1px solid var(--line);border-radius:9px;padding:10px;font-family:inherit;font-size:12px;line-height:1.55;resize:vertical;outline:none}
+textarea:focus{border-color:var(--acc)}
+.meta{font-size:11px;color:var(--dim);display:flex;justify-content:space-between;margin-top:6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 0}
+button{cursor:pointer;border:0;border-radius:9px;padding:9px 14px;font-weight:700;font-size:12px;background:var(--acc);color:#fff;font-family:inherit}
+button:hover{background:#9a72ff}
+button.ghost{background:#1a2030;color:var(--txt);border:1px solid var(--line)}
+button.ghost:hover{background:#232b3d}
+select,input{background:#1a2030;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-family:inherit;font-size:12px}
+select:focus,input:focus{outline:none;border-color:var(--acc)}
+.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%) translateY(20px);background:#1d2637;border:1px solid var(--line);color:var(--txt);padding:9px 15px;border-radius:10px;font-size:12px;opacity:0;pointer-events:none;transition:.2s;z-index:99}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+.stats{font-size:11px;color:var(--dim);margin-top:6px}.stats b{color:var(--ok);font-weight:700}
+.warn{color:#f5b942}
+</style>
+</head>
+<body>
+<header>
+  <h1>Unknown <span>Obfuscator</span> <small>v2 · String Encrypt + GameId Bind</small></h1>
+  <div class="pill">client-side · 0 upload</div>
+</header>
+<main>
+  <section class="panel">
+    <h2>Source Lua / Luau</h2>
+    <textarea id="src" spellcheck="false" placeholder="-- tempel script lu di sini..."></textarea>
+    <div class="meta"><span id="inMeta">0 B</span><span id="inLines">0 baris</span></div>
+    <h2 style="margin-top:10px">Target GameId</h2>
+    <div class="row">
+      <select id="gameId">
+        <option value="7436755782">Grow a Garden 1 (7436755782)</option>
+        <option value="10200395747">Grow a Garden 2 (10200395747)</option>
+        <option value="126884695634066">GAG by PlaceId (126884695634066)</option>
+        <option value="custom">Custom…</option>
+      </select>
+      <input id="customGameId" type="number" placeholder="custom" style="display:none" value="7436755782">
+    </div>
+    <div class="row">
+      <button id="btnRun">Obfuscate v2 →</button>
+      <button class="ghost" id="btnSample">Contoh</button>
+      <button class="ghost" id="btnClear">Clear</button>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Hasil — hanya jalan di GameId target + executor real</h2>
+    <textarea id="out" spellcheck="false" readonly placeholder="-- hasil muncul di sini"></textarea>
+    <div class="meta"><span id="outMeta">0 B</span><span id="ratio">—</span></div>
+    <div class="row">
+      <button id="btnCopy">Copy</button>
+      <button id="btnDownload">Download .lua</button>
+    </div>
+    <div class="stats" id="stats"></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const srcEl = $('src'), outEl = $('out'), toastEl = $('toast');
+  let toastT;
+  const toast = m => { toastEl.textContent = m; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 1700); };
+
+  // ============ SPLIT SOURCE INTO CODE / STRING PARTS ============
+  function splitSource(src) {
+    const parts = [];
+    let i = 0, n = src.length, start = 0;
+    while (i < n) {
+      const c = src[i], c2 = src[i+1] || '';
+      // comments — pass through unchanged (skip)
+      if (c === '-' && c2 === '-') {
+        if (src[i+2] === '[') {
+          let eq = 0, j = i+3;
+          while (j < n && src[j] === '=') { eq++; j++; }
+          if (src[j] === '[') {
+            const close = ']' + '='.repeat(eq) + ']';
+            const e = src.indexOf(close, j+1);
+            i = e < 0 ? n : e + close.length; continue;
+          }
+        }
+        const nl = src.indexOf('\n', i);
+        i = nl < 0 ? n : nl; continue;
+      }
+      // quoted strings
+      if (c === '"' || c === "'") {
+        if (i > start) parts.push({kind:'code', v: src.slice(start, i)});
+        const q = c; let j = i+1, content = '';
+        while (j < n) {
+          const ch = src[j];
+          if (ch === '\\' && j+1 < n) { content += ch + src[j+1]; j += 2; continue; }
+          if (ch === q) { j++; break; }
+          content += ch; j++;
+        }
+        parts.push({kind:'str', v: content});
+        i = j; start = j; continue;
+      }
+      // long strings
+      if (c === '[') {
+        let eq = 0, j = i+1;
+        while (j < n && src[j] === '=') { eq++; j++; }
+        if (src[j] === '[') {
+          if (i > start) parts.push({kind:'code', v: src.slice(start, i)});
+          const close = ']' + '='.repeat(eq) + ']';
+          const e = src.indexOf(close, j+1);
+          const end = e < 0 ? n : e + close.length;
+          const content = src.slice(j+1, e < 0 ? n : e);
+          parts.push({kind:'str', v: content});
+          i = end; start = end; continue;
+        }
+      }
+      i++;
+    }
+    if (start < n) parts.push({kind:'code', v: src.slice(start)});
+    return parts;
+  }
+
+  // ============ ENCODE (2-round XOR, position-dependent) ============
+  function encodeBytes(str, key) {
+    const out = [];
+    for (let i = 0; i < str.length; i++) {
+      let b = str.charCodeAt(i) & 0xFF;
+      b = (b ^ ((key + i * 7) & 0xFF)) & 0xFF;
+      b = (b ^ ((key * 3 + i * 13) & 0xFF)) & 0xFF;
+      out.push(b);
+    }
+    return out;
+  }
+
+  function deriveKey(seed, gameId) {
+    let k = seed & 0xFF;
+    k = (k ^ (gameId & 0xFF)) & 0xFF;
+    k = (k ^ ((Math.floor(gameId / 256)) & 0xFF)) & 0xFF;
+    k = (k ^ ((Math.floor(gameId / 65536)) & 0xFF)) & 0xFF;
+    return k || 1;
+  }
+
+  function bytesToLuaString(bytes) {
+    let s = '"';
+    for (const b of bytes) s += '\\' + String(b).padStart(3, '0');
+    return s + '"';
+  }
+
+  // ============ BUILD LOADER v2 ============
+  function buildLoader(body, stringsBlob, seed, key, gameId) {
+    const encBody = encodeBytes(body, key);
+    const encStr = encodeBytes(stringsBlob, key);
+
+    const L = [];
+    // --- anti-sandbox
+    L.push(`if type(game)~="userdata" or type(gethwid)~="function" or type(identifyexecutor)~="function" then error() end`);
+    L.push(`if game.GameId~=${gameId} then error() end`);
+    // --- encoded data
+    L.push(`local _BD=${bytesToLuaString(encBody)}`);
+    L.push(`local _SD=${bytesToLuaString(encStr)}`);
+    // --- key recompute (matches JS)
+    L.push(`local _K=bit32.bxor(${seed},bit32.bxor(game.GameId%256,bit32.bxor(math.floor(game.GameId/256)%256,math.floor(game.GameId/65536)%256)))`);
+    // --- decoder (2-round XOR reverse)
+    L.push(`local function _D(s,k)local o={}for i=1,#s do local b=s:byte(i)b=bit32.bxor(b,(k*3+(i-1)*13)%256)b=bit32.bxor(b,(k+(i-1)*7)%256)o[i]=string.char(b)end return table.concat(o)end`);
+    // --- decode both
+    L.push(`local _STR=_D(_SD,_K)`);
+    L.push(`local _BOD=_D(_BD,_K)`);
+    // --- split strings by \0
+    L.push(`local _ST={}local _st=1 while true do local _i=_STR:find("\\0",_st,true)if not _i then _ST[#_ST+1]=_STR:sub(_st)break end _ST[#_ST+1]=_STR:sub(_st,_i-1)_st=_i+1 end`);
+    // --- string accessor
+    L.push(`local function _S(i)return _ST[i]end`);
+    // --- inject global
+    L.push(`_G._S=_S`);
+    // --- compile & run
+    L.push(`local _F=(loadstring or load)(_BOD)`);
+    L.push(`if _F then _F() end`);
+    // --- clear refs (soft anti-dump)
+    L.push(`_STR=nil _ST=nil _SD=nil _BD=nil`);
+
+    return L.join('\n');
+  }
+
+  // ============ MAIN OBFUSCATE ============
+  function obfuscate() {
+    const raw = srcEl.value;
+    if (!raw.trim()) return toast('Source kosong');
+    const gameId = parseInt($('gameId').value === 'custom' ? $('customGameId').value : $('gameId').value, 10);
+    if (!Number.isFinite(gameId) || gameId <= 0) return toast('GameId invalid');
+
+    const parts = splitSource(raw);
+    const strings = [];
+    const bodyChunks = [];
+    for (const p of parts) {
+      if (p.kind === 'str') {
+        strings.push(p.v);
+        bodyChunks.push('_S(' + strings.length + ')');
+      } else {
+        bodyChunks.push(p.v);
+      }
+    }
+    const body = bodyChunks.join('');
+    const stringsBlob = strings.join('\0');
+
+    const seed = 1 + Math.floor(Math.random() * 255);
+    const key = deriveKey(seed, gameId);
+    const out = buildLoader(body, stringsBlob, seed, key, gameId);
+
+    outEl.value = out;
+    $('outMeta').textContent = out.length.toLocaleString('id-ID') + ' B';
+    const ratio = out.length / Math.max(1, raw.length);
+    $('ratio').textContent = ratio.toFixed(2) + '×';
+    const stats = [
+      `seed=<b>${seed}</b>`,
+      `key=<b>${key}</b>`,
+      `gameId=<b>${gameId}</b>`,
+      `strings=<b>${strings.length}</b>`,
+      `ratio=<b>${ratio.toFixed(2)}×</b>`
+    ];
+    if (out.length > 3000000) stats.push('<span class="warn">⚠ output > 3 MB, executor bisa lag</span>');
+    $('stats').innerHTML = stats.join(' · ');
+    toast('v2 done — ' + out.length.toLocaleString('id-ID') + ' B · key=' + key);
+  }
+
+  // ============ UI ============
+  const upd = () => {
+    const s = srcEl.value;
+    $('inMeta').textContent = s.length.toLocaleString('id-ID') + ' B';
+    $('inLines').textContent = (s ? s.split(/\r?\n/).length : 0) + ' baris';
+  };
+  srcEl.addEventListener('input', upd);
+
+  $('gameId').addEventListener('change', () => {
+    $('customGameId').style.display = $('gameId').value === 'custom' ? 'block' : 'none';
+  });
+
+  $('btnRun').addEventListener('click', obfuscate);
+  $('btnClear').addEventListener('click', () => {
+    srcEl.value=''; outEl.value='';
+    $('outMeta').textContent='0 B'; $('ratio').textContent='—'; $('stats').innerHTML=''; upd();
+  });
+  $('btnSample').addEventListener('click', () => {
+    srcEl.value = `-- Contoh GAG\nlocal Players = game:GetService("Players")\nlocal lp = Players.LocalPlayer\nprint("Halo, "..(lp and lp.Name or "player"))\n`;
+    upd(); obfuscate();
+  });
+  $('btnCopy').addEventListener('click', async () => {
+    if (!outEl.value) return toast('Belum ada hasil');
+    try { await navigator.clipboard.writeText(outEl.value); toast('Copied'); }
+    catch { outEl.select(); document.execCommand('copy'); toast('Copied'); }
+  });
+  $('btnDownload').addEventListener('click', () => {
+    if (!outEl.value) return toast('Belum ada hasil');
+    const blob = new Blob([outEl.value], {type:'text/plain'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'obf2_' + Date.now() + '.lua';
+    a.click(); URL.revokeObjectURL(a.href); toast('Downloaded');
+  });
+
+  upd();
+})();
+</script>
+</body>
+</html>
